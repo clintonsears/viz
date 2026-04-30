@@ -1,0 +1,326 @@
+---
+title: "tree insects and disease_27 Apr 2026"
+author: "Clinton Sears"
+format: html
+editor: visual
+---
+
+## Background
+
+Vermont Public published an article (Insects, disease kill more trees than logging in the Northeast: <https://www.vermontpublic.org/local-news/2026-04-09/invasive-insects-disease-kill-more-trees-northeast-than-logging-study?utm_source=Vermont+Public&utm_campaign=5998d9a8e3-out-there&utm_medium=email&utm_term=0_-5998d9a8e3-588756084&mc_cid=5998d9a8e3>) on April 9, 2026. It reminded me of the spotted lanternfly work I did a year ago to map insect progression into the northeast.
+
+I wondered which insects/diseases might be available in iNaturalists, and it turns out ike emerald ash borer, hemlock woolly adelgid, beech leaf disease (caused by a nematode!) all have many research-grade observations. I'm not quite sure how I got a DOI for the spotted lanternfly data, but I don't see one for the three downloads I used for this work.
+
+My iNaturalist query: quality_grade=research&identifications=any&place_id=97394&verifiable=true&taxon_ids\[\]=61513,70057,1103716&spam=false
+
+Columns included in my download: observed_on quality_grade license latitude longitude public_positional_accuracy geoprivacy place_county_name place_state_name scientific_name common_name taxon_genus_name taxon_species_name
+
+## Load Packages and Data
+
+```{r}
+#| echo: false
+
+library(tidyverse)
+library(sf)
+library(maps)
+library(patchwork) # For making final, combined viz
+library(stringr)  # For str_wrap function
+library(grid) # For social media content
+library(png) # For social media icons (since I don't have the font)
+library(showtext)
+font_add_google("Montserrat", "montserrat")
+font_add_google("Lora", "lora")
+showtext_auto()
+
+tkp <- read.csv("G:/My Drive/R/2026 Tree Killing Pests/tree_killing_pests_from_iNat_27_Apr_2026.csv")
+
+summary(tkp)
+```
+
+## Cleaning
+
+```{r}
+
+# Retain only rows where positional accurancy <1km
+print(paste("Rows before:", nrow(tkp)))
+
+tkp <- tkp |> 
+  filter(public_positional_accuracy <= 1000)
+
+print(paste("Rows after:", nrow(tkp)))
+```
+
+```{r}
+
+# Clean up state names and remove obs outside NY/NE
+print(table(tkp$place_state_name))
+
+tkp <- tkp |>
+  mutate(
+    state_code = case_when(
+      place_state_name == "Connecticut" ~ "CT",
+      place_state_name == "Massachusetts" ~ "MA",
+      place_state_name == "New Hampshire" ~ "NH",
+      place_state_name == "New York" ~ "NY",
+      place_state_name == "Rhode Island" ~ "RI",
+      place_state_name == "Vermont" ~ "VT",
+      place_state_name == "Maine" ~ "ME",
+    )
+  )
+
+print(table(tkp$state_code, useNA = "ifany"))
+
+print(paste("Rows before removing non-NY/NE:", nrow(tkp)))
+
+tkp <- tkp |> 
+  filter(!is.na(state_code))
+
+print(paste("Rows after:", nrow(tkp)))
+```
+
+```{r}
+table(tkp$state_code, tkp$common_name)
+
+tkp <- tkp |> 
+  mutate(year = year(observed_on))
+table(tkp$year)
+
+# Create the year_bins variable (using 3-year groups)
+tkp <- tkp |>
+  mutate(
+    year_bins = case_when(
+      year %in% 2017:2019 ~ "2017-2019",
+      year %in% 2020:2022 ~ "2020-2022",
+      year %in% 2023:2025 ~ "2023-2025",
+      TRUE ~ NA_character_ # Anything before 2017 or after 2025 becomes NA
+    )
+  )
+
+tkp <- tkp |> 
+  filter(!is.na(year_bins))
+
+# Quick check to see the new distribution
+table(tkp$year_bins, useNA = "ifany")
+```
+
+## Social Footer
+
+```{r, echo=FALSE}
+
+create_social_footer <- function(github_user = NULL, mastodon_user = NULL, bluesky_user = NULL, social_color = "gray10") {
+  # Create an empty grob
+  footer <- grid::gTree(children = grid::gList())
+  
+  # Anchor positions
+  pos_mastodon <- 0.15
+  pos_github   <- 0.4
+  pos_bluesky  <- 0.68
+  
+  # Add Mastodon
+  if (!is.null(mastodon_user)) {
+    mastodon_grob <- grid::grobTree(
+      grid::rasterGrob(mastodon_icon, x = pos_mastodon, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(paste0("@", mastodon_user), x = pos_mastodon + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, mastodon_grob)
+  }
+  
+  # Add GitHub
+  if (!is.null(github_user)) {
+    github_grob <- grid::grobTree(
+      grid::rasterGrob(github_icon, x = pos_github, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(paste0("github.com/", github_user), x = pos_github + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, github_grob)
+  }
+  
+  # Add Bluesky
+  if (!is.null(bluesky_user)) {
+    bluesky_grob <- grid::grobTree(
+      grid::rasterGrob(bluesky_icon, x = pos_bluesky, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(bluesky_user, x = pos_bluesky + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, bluesky_grob)
+  }
+  
+  return(footer)
+}
+
+# RE-RUN with your preferred color
+social_footer <- create_social_footer(
+  github_user = "clintonsears", 
+  mastodon_user = "clintonsears",
+  bluesky_user = "@clintonsears.bsky.social",
+  social_color = "#1b9e77"
+)
+```
+
+## Create Visual
+
+```{r}
+#| echo: false
+
+# Focus on NY/NE
+selected_states_abbr <- c("NY", "CT", "RI", "MA", "ME", "NH", "VT")
+
+# Get and clean spatial data
+us_states_map <- maps::map("state", plot = FALSE, fill = TRUE)
+us_states <- sf::st_as_sf(us_states_map) |>
+  rename(region = ID) |>
+  mutate(region_upper = toupper(region))
+
+# Mapping only the 7 states
+state_abbr_to_name <- data.frame(
+  state_code = selected_states_abbr,
+  region_upper = c("NEW YORK", "CONNECTICUT", "RHODE ISLAND", "MASSACHUSETTS", 
+                   "MAINE", "NEW HAMPSHIRE", "VERMONT")
+)
+
+# Filter spatial data to the Northeast scope
+northeast_spatial <- us_states |>
+  inner_join(state_abbr_to_name, by = "region_upper")
+
+# Filter tkp data
+tkp_map_data <- tkp |>
+  filter(state_code %in% selected_states_abbr,
+         !is.na(longitude), 
+         !is.na(latitude),
+         !is.na(common_name))
+```
+
+```{r}
+
+pest_map <- ggplot() +
+  geom_sf(data = northeast_spatial, color = "gray60", fill = "gray98", linewidth = 0.4) +
+  geom_point(data = tkp_map_data, 
+             aes(x = longitude, y = latitude, color = common_name), 
+             size = 1, alpha = 0.5) +
+  coord_sf() +
+  facet_wrap(vars(year_bins), ncol = 3) +
+  
+  scale_color_manual(values = c(
+    "Beech Leaf Disease" = "#d95f02", 
+    "Emerald Ash Borer" = "#1b9e77",   # Matches the title color now
+    "Hemlock Woolly Adelgid" = "#7570b3" 
+  )) +
+  
+  labs(
+    title = "Expansion of Tree Killing Pests in the Northeast",
+    subtitle = str_wrap("Invasive pests have now surpassed logging as the main driver of tree mortality across the Northeast. While this map highlights three specific invaders, their rapid expansion is fueled by a warming climate.", width = 80),
+    color = NULL,
+    caption = paste0("Inspired by Vermont Public article from 9 April 2026: https://tinyurl.com/2v98ujjm\nData Source: ", nrow(tkp_map_data), " research grade observations from iNaturalist")
+  ) +
+  theme_minimal() +
+  theme(
+    # CUSTOM TITLE: Bold and Green4
+    plot.title = element_text(family = "montserrat", face = "bold", color = "#1b9e77", size = 24, margin = margin(b=10)),
+    # CUSTOM SUBTITLE: Italicized
+    plot.subtitle = element_text(family = "lora", size = 14, color = "gray10", lineheight = 1.1),
+    legend.text = element_text(family = "montserrat", size = 14, color = "gray10"),
+    legend.position = "bottom",
+    strip.text = element_text(face = "bold", size = 12, color = "gray10"),
+    panel.spacing = unit(1, "lines"),
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    panel.grid = element_blank(),
+    plot.caption = element_text(family = "lora", hjust = 0, lineheight = 1.2, size = 12, color = "gray10") 
+  ) +
+  guides(color = guide_legend(override.aes = list(size = 4, alpha = 1)))
+
+# Add in social_footer, centered
+centered_footer <- wrap_elements(panel = social_footer) +
+  theme(
+    plot.margin = margin(t = 0, r = 0, b = 0, l = 0),
+    aspect.ratio = 0.05 
+  )
+
+final_layout <- pest_map / centered_footer + 
+  plot_layout(heights = c(10, 1))
+
+print(final_layout)
+```
+
+## Save Graphic
+
+```{r}
+ggsave(
+  filename = "tree_killing_pests_map_8.5x11.pdf", 
+  plot = final_layout,
+  width = 10,
+  height = 7.5,
+  units = "in",
+  dpi = 300
+)
+```
+
+## geom_density Version
+
+Not sure what happened with legend, also, the version above is cleaner, I think.
+
+```{r}
+pest_map_dens <- ggplot() +
+  geom_sf(data = northeast_spatial, color = "gray60", fill = "gray98", linewidth = 0.4) +
+  
+  # Replace geom_point with density polygons per species
+  geom_density_2d_filled(
+    data = tkp_map_data,
+    aes(x = longitude, y = latitude, fill = after_stat(level)),
+    alpha = 0.1,
+    contour_var = "ndensity"  # normalizes each species to its own max
+  ) +
+  
+  # Overlay a faint point layer so sparse areas still show up
+  geom_point(
+    data = tkp_map_data,
+    aes(x = longitude, y = latitude, color = common_name),
+    size = 0.4, alpha = 0.15
+  ) +
+  
+  coord_sf() +
+  facet_wrap(vars(year_bins), ncol = 3) +
+  
+  scale_color_manual(values = c(
+    "Beech Leaf Disease"     = "#d95f02",
+    "Emerald Ash Borer"      = "#1b9e77",
+    "Hemlock Woolly Adelgid" = "#7570b3"
+  )) +
+  
+  # Density fill: a neutral dark-to-light gradient
+  scale_fill_grey(start = 0.9, end = 0.1, guide = "none") +
+  
+  labs(
+    title    = "Expansion of Tree Killing Pests in the Northeast",
+    subtitle = str_wrap("Invasive pests have now surpassed logging as the main driver of tree mortality across the Northeast. While this map highlights three specific invaders, their rapid expansion is fueled by a warming climate.", width = 80),
+    color    = NULL,
+    caption  = paste0("Inspired by Vermont Public article from 9 April 2026: https://tinyurl.com/2v98ujjm\nData Source: ", nrow(tkp_map_data), " research grade observations from iNaturalist")
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title    = element_text(family = "montserrat", face = "bold", color = "#1b9e77", size = 24, margin = margin(b = 10)),
+    plot.subtitle = element_text(family = "lora", size = 14, color = "gray10", lineheight = 1.1),
+    legend.text   = element_text(family = "montserrat", size = 14, color = "gray10"),
+    legend.position = "bottom",
+    strip.text    = element_text(face = "bold", size = 12, color = "gray10"),
+    panel.spacing = unit(1, "lines"),
+    axis.title    = element_blank(),
+    axis.text     = element_blank(),
+    panel.grid    = element_blank(),
+    plot.caption  = element_text(family = "lora", hjust = 0, lineheight = 1.2, size = 12, color = "gray10")
+  ) +
+  guides(color = guide_legend(override.aes = list(size = 4, alpha = 1)))
+
+# Add in social_footer, centered
+centered_footer <- wrap_elements(panel = social_footer) +
+  theme(
+    plot.margin = margin(t = 0, r = 0, b = 0, l = 0),
+    aspect.ratio = 0.05 
+  )
+
+final_layout_dens <- pest_map_dens / centered_footer + 
+  plot_layout(heights = c(10, 1))
+
+print(final_layout_dens)
+```
