@@ -1,0 +1,366 @@
+---
+title: "2026-05-05 TidyTues - Ital Industry"
+author: "Clinton Sears"
+format: html
+editor: visual
+---
+
+## Load Packages
+
+Copied from a recent notebook
+
+```{r}
+library(tidyverse)
+library(sf)
+library(maps)
+library(patchwork) # For making final, combined viz
+library(stringr)  # For str_wrap function
+library(grid) # For social media content
+library(png) # For social media icons (since I don't have the font)
+library(showtext)
+library(tidytuesdayR)
+library(scales) # for scale_y_continuous in ggplot
+library(DT)
+font_add_google("Montserrat", "montserrat")
+font_add_google("Lora", "lora")
+font_add_google("Pacifico", "pacifico")
+showtext_auto()
+```
+
+## Load Data
+
+Take from TT git repository: <https://github.com/rfordatascience/tidytuesday/blob/main/data/2026/2026-05-05/readme.md>
+
+```{r}
+# Using R
+# Option 1: tidytuesdayR R package 
+#install.packages("tidytuesdayR")
+
+tuesdata <- tidytuesdayR::tt_load('2026-05-05')
+## OR
+#tuesdata <- tidytuesdayR::tt_load(2026, week = 18)
+
+food_beverages <- tuesdata$food_beverages
+textiles <- tuesdata$textiles
+transport <- tuesdata$transport
+```
+
+## Explore Data
+
+```{r}
+
+
+# what is the first year with full yarn data?
+result <- textiles |> 
+  drop_na(Cotton_yarn, Flock_yarn, Other_yarn, Total_yarn) |> 
+  summarize(first_year = min(Year))
+
+print(result)
+```
+
+The `echo: false` option disables the printing of code (only output is displayed).
+
+```{r}
+print(max(textiles$Year))
+```
+
+```{r}
+# quick plot to see data
+
+textiles_plot <- textiles |> 
+  filter(Year >= 1936 & Year <= 1985) |> # since data seems to go only up to '85
+  select(Year, Cotton_yarn, Flock_yarn, Other_yarn) |> 
+  pivot_longer(cols = -Year, names_to = "Yarn_Type", values_to = "Tons")
+
+ggplot(textiles_plot, aes(x = Year, y = Tons, color = Yarn_Type)) +
+  geom_line(size = 1) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_x_continuous(breaks = seq(1936, 1985, by =5)) +
+  labs(
+    title = "Yarn Output 1936 to 1985",
+    subtitle = "Placeholder",
+    x = "Year",
+    y = "Output in Tons",
+    color = "Yarn Category"
+  ) +
+    theme_minimal(base_family = "pacifico")
+```
+
+## Check out the 40s
+
+```{r}
+
+textiles_subset <- textiles |>
+  filter(Year >= 1936 & Year <= 1948) |>
+  select(Year, Cotton_yarn, Flock_yarn, Other_yarn)
+
+datatable(textiles_subset, 
+          colnames = c("Year", "Cotton Yarn", "Flock Yarn", "Other Yarn"),
+          options = list(dom = 't', pageLength = 16))
+```
+
+## Additional Data on Total_yarn
+
+```{r}
+
+# Mean from 1936 to 1940 - 175,158
+mean_36_40 <- textiles %>%
+  filter(Year >= 1936, Year <= 1940) %>%
+  summarise(mean_value = mean(Total_yarn, na.rm = TRUE))
+
+# Minimum from 1940 to 1945 - 9,900
+min_40_45 <- textiles %>%
+  filter(Year >= 1940, Year <= 1945) %>%
+  summarise(min_value = min(Total_yarn, na.rm = TRUE))
+
+# Mean from 1950 to 1985 - 224,458.1
+mean_50_85 <- textiles %>%
+  filter(Year >= 1950, Year <= 1985) %>%
+  summarise(mean_value = mean(Total_yarn, na.rm = TRUE))
+
+mean_36_40
+min_40_45
+mean_50_85
+```
+
+## Stacked (geom_area())
+
+```{r}
+# This bit of code didn't seem to work right for size formmating
+#knitr::opts_chunk$set(
+#  comment = '', fig.width = 5, fig.height = 6.5
+#)
+
+textiles_area <- textiles |>
+  filter(Year >= 1936 & Year <= 1985) |>
+  select(Year, Cotton_yarn, Flock_yarn, Other_yarn) |>
+  pivot_longer(cols = -Year, names_to = "Yarn_Type", values_to = "Tons")
+
+p1 <- ggplot(textiles_area, aes(x = Year, y = Tons, fill = Yarn_Type)) +
+  geom_area(alpha = 0.9, color = "white", linewidth = 0.3) +
+  scale_fill_manual(
+    values = c(
+      "Cotton_yarn" = "#008C45",
+      "Flock_yarn" = "#DDDDDD",
+      "Other_yarn" = "#CD212A"
+    ),
+    labels = c(
+      "Cotton_yarn" = "Cotton",
+      "Flock_yarn" = "Flock",
+      "Other_yarn" = "Other"
+    )
+  ) +
+  scale_y_continuous(labels = label_comma()) +
+  scale_x_continuous(breaks = seq(1936, 1985, by = 5)) +
+  labs(
+    title = "Wartime Shock and Rebound in Italian Yarn",
+    subtitle = str_wrap(
+      "Production fell from pre-1940 quantities above 175,000 tons to just 9,900 tons in 1945, before rebounding after 1950 to average 224,000 tons annually."
+    ),
+    x = "Year",
+    y = "Output in Tons",
+    fill = "Yarn Category"
+  ) +
+  theme_minimal(base_family = "montserrat") +
+  theme(
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    legend.justification = "center",
+    
+    # Title + subtitle
+    plot.title = element_text(
+      face = "bold", 
+      color = "#008C45", 
+      size = 30, 
+      margin = margin(b = 10)
+    ),
+    plot.subtitle = element_text(
+      color = "gray10", 
+      size = 22,
+      lineheight = 0.4
+    ),
+    
+    # Axis text (numbers on axes)
+    axis.text.x = element_text(color = "gray10", size = 24),
+    axis.text.y = element_text(color = "gray10", size = 20),
+    
+    # Axis labels (Year, Output in Tons)
+    axis.title.x = element_text(color = "gray10", size = 20),
+    axis.title.y = element_text(color = "gray10", size = 20),
+    
+    # Legend
+    legend.text = element_text(color = "gray10", size = 20),
+    legend.title = element_text(color = "gray10", size = 20)
+  )
+
+p1
+
+# Save at the target size
+ggsave(
+  "yarn_output.png",
+  plot = p1,
+  width = 5,
+  height = 6.5,
+  units = "in",
+  dpi = 300
+)
+```
+
+## Proportion of Flock Yarn
+
+This is a weird one and I had to look up flock yarn. It seems it was glued to fabrics to give them a more 'luxurious' Chenille feeling while using up dust and shavings and bits of old yarn! It was perhaps more common in the first half of the 20th century and gradually faded away. Let's look at the proportion of yarn produced that was flock.
+
+```{r}
+textiles$Flock_prop <- textiles$Flock_yarn / textiles$Total_yarn
+
+flock_prop_plot <- textiles |> 
+  filter(Year >= 1936 & Year <= 1985) |> # since data seems to go only up to '85
+  select(Year, Flock_prop) |> 
+  pivot_longer(cols = -Year, names_to = "Yarn_Type", values_to = "Tons")
+
+p2 <- ggplot(flock_prop_plot, aes(x = Year, y = Tons)) +
+  geom_line(color = "#CD212A", size = 1) +
+  scale_y_continuous(labels = label_percent()) +
+  scale_x_continuous(breaks = seq(1936, 1985, by =5)) +
+  
+  # 1st annotation
+  annotate(
+    "text", # label is another option in place of text, and produces a border
+    x = 1946, # Adjust as needed
+    y = .65, 
+    label = str_wrap("Production peaked during the war years at 71% (1941) and 62% (1944), likely a response to supply chain disruptions.", width = 45),
+    hjust = 0, 
+    vjust = 0.5,
+    size = 7,
+    lineheight = 0.6,
+    alpha = 0.8,
+    color = "#CD212A",
+    fontface = "bold",
+   ) +  
+  
+  # 2nd annotation
+  annotate(
+    "text",
+    x = 1961,
+    y = .2, 
+    label = str_wrap("Flock yarn fell out of favor post-war and after 1966, it never again exceeded 10% of Italy’s total yarn output.", width = 45),
+    hjust = 0, 
+    vjust = 0.5,
+    size = 7,
+    lineheight = 0.6,
+    alpha = 0.8,
+    color = "#CD212A",
+    fontface = "bold",
+   ) +    
+  
+  labs(
+    title = "Flock Yarn Dominated, then Faded Away",
+    subtitle = str_wrap("Flocking, which bonded fine waste fibers into velvety surfaces, produced warm, versatile textiles and became a key production method during wartime shortages."),
+    x = "Year",
+    y = "Percentage of Total Yarn Output"
+  ) +
+    theme_minimal(base_family = "montserrat") +
+    theme(panel.grid.minor = element_blank(),
+    # Title + subtitle
+    plot.title = element_text(
+      face = "bold", 
+      color = "#CD212A", 
+      size = 30, 
+      margin = margin(b = 10)
+    ),
+    plot.subtitle = element_text(
+      color = "gray10", 
+      size = 22,
+      lineheight = 0.4
+    ),
+    
+    # Axis text (numbers on axes)
+    axis.text.x = element_text(color = "gray10", size = 24),
+    axis.text.y = element_text(color = "gray10", size = 20),
+    
+    # Axis labels (Year, Output in Tons)
+    axis.title.x = element_text(color = "gray10", size = 20),
+    axis.title.y = element_text(color = "gray10", size = 20),
+    
+    # Legend
+    legend.text = element_text(color = "gray10", size = 20),
+    legend.title = element_text(color = "gray10", size = 20)
+  )
+
+p2
+
+# Save at the target size
+ggsave("flock_proportion.png", plot = p2, width = 5, height = 6.5, units = "in", dpi = 300)
+```
+
+Yarn Data Table (for Annotations)
+
+```{r}
+
+textiles_subset <- textiles |>
+  filter(Year >= 1936 & Year <= 1985) |>
+  select(Year, Cotton_yarn, Flock_yarn, Other_yarn, Total_yarn, Flock_prop)
+
+datatable(textiles_subset, 
+          colnames = c("Year", "Cotton Yarn", "Flock Yarn", "Other Yarn", "Total Yarn", "Flock Proportion"),
+          options = list(dom = 't', pageLength = 90))
+```
+
+```{r}
+
+```
+
+## Social Footer + Data Source
+
+```{r, echo=FALSE}
+
+create_social_footer <- function(github_user = NULL, mastodon_user = NULL, bluesky_user = NULL, social_color = "gray10") {
+  # Create an empty grob
+  footer <- grid::gTree(children = grid::gList())
+  
+  # Anchor positions
+  pos_mastodon <- 0.15
+  pos_github   <- 0.4
+  pos_bluesky  <- 0.68
+  
+  # Add Mastodon
+  if (!is.null(mastodon_user)) {
+    mastodon_grob <- grid::grobTree(
+      grid::rasterGrob(mastodon_icon, x = pos_mastodon, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(paste0("@", mastodon_user), x = pos_mastodon + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, mastodon_grob)
+  }
+  
+  # Add GitHub
+  if (!is.null(github_user)) {
+    github_grob <- grid::grobTree(
+      grid::rasterGrob(github_icon, x = pos_github, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(paste0("github.com/", github_user), x = pos_github + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, github_grob)
+  }
+  
+  # Add Bluesky
+  if (!is.null(bluesky_user)) {
+    bluesky_grob <- grid::grobTree(
+      grid::rasterGrob(bluesky_icon, x = pos_bluesky, y = 0.5, width = 0.025, just = "right"),
+      grid::textGrob(bluesky_user, x = pos_bluesky + 0.01, y = 0.5, just = "left",
+                     gp = grid::gpar(col = "gray10", fontsize = 9, fontfamily = "lora")) # Added Lora
+    )
+    footer <- grid::addGrob(footer, bluesky_grob)
+  }
+  
+  return(footer)
+}
+
+# RE-RUN with your preferred color
+social_footer <- create_social_footer(
+  github_user = "clintonsears", 
+  mastodon_user = "clintonsears",
+  bluesky_user = "@clintonsears.bsky.social",
+  social_color = "#008C45"
+)
+```
