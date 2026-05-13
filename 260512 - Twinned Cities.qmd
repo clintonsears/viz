@@ -1,0 +1,560 @@
+---
+title: "2026-05-12 TidyTues - Twinned Cities"
+author: "Clinton Sears"
+format: html
+editor: visual
+---
+
+## Load Packages
+
+```{r message: false}
+library(tidyverse)
+library(sf)
+library(maps)
+library(patchwork) # For making final, combined viz
+library(stringr)  # For str_wrap function
+library(grid) # For social media content
+library(png) # For social media icons (since I don't have the font)
+library(showtext)
+library(tidytuesdayR)
+library(scales) # for scale_y_continuous in ggplot
+library(DT)
+library(ggtext)
+font_add_google("Montserrat", "montserrat")
+font_add_google("Lora", "lora")
+font_add_google("Pacifico", "pacifico")
+showtext_auto()
+```
+
+## Read Data
+
+```{r}
+tuesdata <- tidytuesdayR::tt_load('2026-05-12')
+
+cities <- tuesdata$cities
+links <- tuesdata$links
+```
+
+## Explore Data
+
+```{r}
+
+# Cities and continents
+
+cit_pop <- cities |> 
+  count(country, sort = TRUE) |> 
+  head(20)
+View(cit_pop)
+
+cont_pop <- cities |> 
+  count(continent, sort = TRUE) |> 
+  head(20)
+View(cont_pop)
+```
+
+```{r}
+
+# Most popular cities (according to TT dataset, "The order of source and target does not matter.")
+
+sou_pop <- links |> 
+  count(source, sort = TRUE) |> 
+  head(10)
+View(sou_pop)
+
+tar_pop <- links |> 
+  count(target, sort = TRUE) |> 
+  head(10)
+View(tar_pop)
+
+
+# This is what I actually want because some cities are in both source and target 
+city_popularity <- links |> 
+  pivot_longer(cols = c(source, target), names_to = "type", values_to = "city") |> 
+  count(city, sort = TRUE) |> 
+  head(10)
+View(city_popularity)
+
+# Add city names
+city_pop2 <- links |> 
+  pivot_longer(cols = c(source, target), names_to = "type", values_to = "city") |> 
+  count(city, sort = TRUE) |> 
+  left_join(cities, by = c("city" = "id")) |> 
+  select(city, name, n, continent) |> 
+  head(40)
+View(city_pop2)
+```
+
+```{r}
+
+# Find the most popular city in each continent
+
+cont_pop2 <- links |> 
+  pivot_longer(cols = c(source, target), names_to = "type", values_to = "city") |> 
+  count(city, sort = TRUE) |> 
+  left_join(cities, by = c("city" = "id")) |> # I should have kept pivot_longer with "id" instead of "city"...oh well.
+  group_by(continent) |> 
+  slice_max(n, n = 1, with_ties = FALSE) |> 
+  select(continent, name, n, city) |> 
+  arrange(desc(n))
+View(cont_pop2)
+```
+
+Idea–I would *love* to do a TRAIL calculation and find out how many trips you could make starting in Burlington, but that is way too complicated. So, maybe plot these most-popular-per-continent cities in color along with all the other routes
+
+## Test Plots
+
+```{r}
+
+# Set up first
+
+world_map <- map_data("world")
+
+# Join 'cities' twice: once for the source and once for the target
+plot_data <- links |>
+  left_join(cities |> select(id, lat, lng), by = c("source" = "id")) |>
+  rename(lat_source = lat, lng_source = lng) |>
+  left_join(cities |> select(id, lat, lng), by = c("target" = "id")) |>
+  rename(lat_target = lat, lng_target = lng)
+```
+
+```{r}
+ggplot() +
+  # Background world map
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "#f0f0f0", color = "white", linewidth = 0.1) +
+  # Connection lines
+  geom_segment(data = plot_data, 
+               aes(x = lng_source, y = lat_source, 
+                   xend = lng_target, yend = lat_target),
+               color = "steelblue", alpha = 0.3, linewidth = 0.2) +
+  # City points
+  geom_point(data = cities, aes(x = lng, y = lat), 
+             color = "darkred", size = 0.3, alpha = 0.4) +
+  # Formatting
+  coord_fixed(1.3) +
+  labs(
+    title = "Global Twin City Connections",
+    caption = "Data Source: Placeholder",
+    x = NULL, # Removes x-axis title
+    y = NULL  # Removes y-axis title
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(), # Removes longitude numbers
+    axis.text.y = element_blank(), # Removes latitude numbers
+    axis.ticks = element_blank(),  # Removes axis ticks
+    panel.grid = element_blank()   # Removes the grid lines background
+  )
+```
+
+```{r}
+
+# Try geom_curve rather than geom_segment
+
+ggplot() +
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "#f0f0f0", color = "white", linewidth = 0.1) +
+  # Use geom_curve instead of geom_segment
+  geom_curve(data = plot_data, 
+             aes(x = lng_source, y = lat_source, 
+                 xend = lng_target, yend = lat_target),
+             color = "gray50", 
+             alpha = 0.3, 
+             linewidth = 0.1,
+             curvature = 0.2) + # Adjust this for more/less curve
+  geom_point(data = cities, aes(x = lng, y = lat), 
+             color = "gray10", size = 0.2, alpha = 0.3) +
+  coord_fixed(1.3) +
+  labs(
+    title = "Global Twin City Connections",
+    subtitle = str_wrap("Placeholder placeholder asparagus placeholder. Placeholder placeholder asparagus placeholder. Placeholder placeholder asparagus placeholder. Placeholder placeholder asparagus placeholder."),
+    caption = "Data Source: Placeholder",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank()
+  )
+```
+
+## Update Data for Colored Cities
+
+```{r}
+# 1. Define the colors and logic for the connections
+plot_data <- plot_data |> 
+  mutate(line_color = case_when(
+    source == "Q656"  | target == "Q656"  ~ "#1b9e77",
+    source == "Q8678" | target == "Q8678" ~ "#d95f02",
+    source == "Q406"  | target == "Q406"  ~ "#7570b3",
+    source == "Q1489" | target == "Q1489" ~ "#e7298a",
+    source == "Q85"   | target == "Q85"   ~ "#66a61e",
+    source == "Q37100"| target == "Q37100"~ "#e6ab02",
+    TRUE ~ "gray50" # Default for everyone else
+  ))
+
+# 2. Define colors for the city points
+cities <- cities |> 
+  mutate(pt_color = case_when(
+    id == "Q656"  ~ "#1b9e77",
+    id == "Q8678" ~ "#d95f02",
+    id == "Q406"  ~ "#7570b3",
+    id == "Q1489" ~ "#e7298a",
+    id == "Q85"   ~ "#66a61e",
+    id == "Q37100"~ "#e6ab02",
+    TRUE ~ "gray50"
+  ))
+```
+
+## 2nd Round Plots
+
+```{r}
+ggplot() +
+  # World Background
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "#e6f5c9", color = "white", linewidth = 0.1) +
+  
+  # Curved Lines (using the new identity color mapping)
+  geom_curve(data = plot_data, 
+             aes(x = lng_source, y = lat_source, 
+                 xend = lng_target, yend = lat_target,
+                 color = line_color,
+                 alpha = line_color), # Use alpha to make gray lines subtle
+             linewidth = 0.15,
+             curvature = 0.2) +
+  
+  # Points for all cities
+  geom_point(data = cities, aes(x = lng, y = lat, color = pt_color, size = pt_color)) +
+  
+  # Manually set the colors and scales
+  scale_color_identity() + 
+  scale_alpha_manual(values = c("#1b9e77"=0.8, "#d95f02"=0.8, "#7570b3"=0.8, 
+                                "#e7298a"=0.8, "#66a61e"=0.8, "#e6ab02"=0.8, "gray50"=0.1)) +
+  scale_size_manual(values = c("#1b9e77"=1, "#d95f02"=1, "#7570b3"=1, 
+                               "#e7298a"=1, "#66a61e"=1, "#e6ab02"=1, "gray10"=0.1)) +
+  
+  coord_fixed(1.3) +
+  labs(
+    title = "Global Twin City Connections",
+    subtitle = str_wrap("Need to add legit subtitle later."),
+    caption = "Data Source: Placeholder",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = "none" # Colors are self-explanatory via subtitle
+  )
+```
+
+```{r}
+
+# Less busy plot with only six most popular cities
+
+# 1. Define your target city IDs
+target_ids <- c("Q656", "Q8678", "Q406", "Q1489", "Q85", "Q37100")
+
+# 2. Filter connections: keep only those where source OR target is in our list
+filtered_links <- plot_data |> 
+  filter(source %in% target_ids | target %in% target_ids)
+
+# 3. Create a list of all cities involved in these specific connections
+# This ensures sister cities stay on the map even if they aren't a target_id
+involved_city_ids <- unique(c(filtered_links$source, filtered_links$target))
+
+# 4. Filter the cities dataframe to only show involved cities
+filtered_cities <- cities |> 
+  filter(id %in% involved_city_ids)
+
+# 5. The Plot
+ggplot() +
+  # World Background (Keep the map so we have spatial context)
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "tan", color = "white", linewidth = 0.1) +
+  
+  # Curved Lines for the specific networks
+  geom_curve(data = filtered_links, 
+             aes(x = lng_source, y = lat_source, 
+                 xend = lng_target, yend = lat_target,
+                 color = line_color),
+             alpha = 0.6, 
+             linewidth = 0.3,
+             curvature = 0.2) +
+  
+  # Points for only the involved cities
+  geom_point(data = filtered_cities, 
+             aes(x = lng, y = lat, color = pt_color, size = pt_color)) +
+  
+  scale_color_identity() + 
+  scale_size_manual(values = c("blue"=1.2, "green"=1.2, "yellow"=1.2, 
+                               "orange"=1.2, "red"=1.2, "purple"=1.2, "gray10"=0.4)) +
+  
+  coord_fixed(1.3) +
+  labs(
+    title = "Selected Twin City Networks",
+    subtitle = "Temp Placeholder",
+    caption = "Data Source: Placeholder",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = "none"
+  )
+```
+
+## With Subtitle Colors
+
+```{r}
+
+
+final_map <- ggplot() +
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "cornsilk", color = "white", linewidth = 0.3) +
+  geom_curve(data = plot_data, 
+             aes(x = lng_source, y = lat_source, 
+                 xend = lng_target, yend = lat_target,
+                 color = line_color,
+                 alpha = line_color),
+             linewidth = 0.15,
+             curvature = 0.4) +
+  
+ geom_point(data = cities, aes(x = lng, y = lat, color = pt_color, size = pt_color), na.rm = TRUE) +
+  
+  scale_color_identity() + 
+  scale_alpha_manual(values = c("#1b9e77"=0.9, "#d95f02"=0.9, "#7570b3"=0.9, 
+                                "#e7298a"=0.9, "#66a61e"=0.9, "#e6ab02"=0.9, "gray50"=0.03)) +
+  scale_size_manual(values = c("#1b9e77"=2, "#d95f02"=2, "#7570b3"=2, 
+                               "#e7298a"=2, "#66a61e"=2, "#e6ab02"=2, "gray10"=0.3)) +
+  
+  coord_fixed(1.3) +
+  labs(
+    title = "Global Twin City Connections",
+    subtitle = paste0(
+    "<span style='text-align: left;'>",
+    "<span style='color:#e6ab02;'>**Auckland**</span> (Oceania), ",
+    "<span style='color:#66a61e;'>**Cairo**</span> (Africa), ",
+    "<span style='color:#e7298a;'>**Mexico City**</span> (North America), ",
+    "<span style='color:#7570b3;'>**Istanbul**</span> (Asia), ",
+    "<span style='color:#d95f02;'>**Rio de Janeiro**</span> (South America), and ",
+    "<span style='color:#1b9e77;'>**St. Petersburg**</span> (Europe) ",
+    "have the most sister city relationships in their respective continents - 356 pairs in all. 10,231 additional twinned city relationships are shown in very pale gray."
+  ),
+    caption = "Data Source: Wikidata, curated by https://github.com/bothness/twin-cities",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal(base_family = "montserrat") +
+  theme(
+    text = element_text(color = "gray10"),
+    plot.title = element_text(size = 40, lineheight = 1.2),
+    #plot.subtitle = element_text(size = 26),
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = "none",
+    plot.subtitle = element_textbox_simple(
+    size = 26,
+    lineheight = .7,
+    halign = 0,
+    hjust = 0,
+    fill = NA,
+    padding = margin(t = 5, r = 0, b = 10, l = 0),
+    margin = margin(t = 0, r = 0, b = 0, l = 0))
+  )
+
+final_map
+
+ggsave("2026-05-12_final_map.png", plot = final_map, width = 10, height = 7, units = "in", dpi = 300)
+```
+
+## Final Version - Out of Time
+
+```{r}
+
+final_map <- ggplot() +
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), 
+               fill = "cornsilk", color = "cornsilk2", linewidth = 0.3) +
+  geom_curve(data = plot_data, 
+             aes(x = lng_source, y = lat_source, 
+                 xend = lng_target, yend = lat_target,
+                 color = line_color,
+                 alpha = line_color),
+             linewidth = 0.15,
+             curvature = 0.4) +
+  
+ geom_point(data = cities, aes(x = lng, y = lat, color = pt_color, size = pt_color), na.rm = TRUE) +
+  
+  scale_color_identity() + 
+  scale_alpha_manual(values = c("#1b9e77"=1, "#d95f02"=1, "#7570b3"=1, 
+                                "#e7298a"=1, "#66a61e"=1, "#e6ab02"=1, "gray50"=0.05)) +
+  scale_size_manual(values = c("#1b9e77"=3, "#d95f02"=3, "#7570b3"=3, 
+                               "#e7298a"=3, "#66a61e"=3, "#e6ab02"=3, "gray10"=0.7)) +
+  
+  coord_fixed(1.3) +
+  labs(
+    title = "Nodes of a Connected World",
+    subtitle = str_wrap("Auckland, Cairo, Mexico City, Istanbul, Rio de Janeiro, and St. Petersburg are the top twinned hubs of their continents, representing 356 key partnerships. Look closer to see the vast, underlying network of 10,231 additional global connections tracing across the map in pale gray. Created for Tidy Tuesday, 12 May 2026.", width = 130),
+    caption = "Data Source: Wikidata - curated by https://github.com/bothness/twin-cities",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal(base_family = "montserrat") +
+  theme(
+    text = element_text(color = "gray10"),
+    plot.title = element_text(size = 60, face = "bold", lineheight = 1.2, margin = margin(t = 10, b = 10), color = "#1b9e77"),
+    plot.subtitle = element_text(size = 32, lineheight = .5),
+    plot.caption = element_text(size = 32),
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = "none",
+    )
+  
+final_map
+ggsave("2026-05-12_final_map2.png", plot = final_map, width = 10, height = 7, units = "in", dpi = 300)
+```
+
+## Social Footer
+
+```{r, echo=FALSE}
+
+create_social_footer <- function(
+  github_user   = NULL, 
+  mastodon_user = NULL, 
+  bluesky_user  = NULL,
+  mastodon_path = NULL,
+  github_path   = NULL,
+  bluesky_path  = NULL,
+  social_color  = "gray10"
+) {
+  library(png)
+  
+  mastodon_icon <- readPNG(mastodon_path)
+  github_icon   <- readPNG(github_path)
+  bluesky_icon  <- readPNG(bluesky_path)
+  
+  footer <- grid::gTree(children = grid::gList())
+  
+  pos_mastodon <- 0.2
+  pos_github   <- 0.5
+  pos_bluesky  <- 0.8
+  
+  y_social <- 0.5
+  
+  colorize_icon <- function(img) {
+    target <- col2rgb("#1b9e77") / 255
+    img[,,1] <- target[1]
+    img[,,2] <- target[2]
+    img[,,3] <- target[3]
+    img
+  }
+  
+  mastodon_icon <- colorize_icon(mastodon_icon)
+  github_icon   <- colorize_icon(github_icon)
+  bluesky_icon  <- colorize_icon(bluesky_icon)
+  
+  # Mastodon
+  if (!is.null(mastodon_user)) {
+    mastodon_grob <- grid::grobTree(
+      grid::rasterGrob(mastodon_icon, x = pos_mastodon, y = y_social, width = 0.025, just = "right"),
+      grid::textGrob(paste0("@", mastodon_user),
+                     x = pos_mastodon + 0.015, y = y_social, just = "left",
+                     gp = grid::gpar(col = social_color, fontsize = 32, fontfamily = "montserrat"))
+    )
+    footer <- grid::addGrob(footer, mastodon_grob)
+  }
+  
+  # GitHub
+  if (!is.null(github_user)) {
+    github_grob <- grid::grobTree(
+      grid::rasterGrob(github_icon, x = pos_github, y = y_social, width = 0.025, just = "right"),
+      grid::textGrob(paste0("github.com/", github_user),
+                     x = pos_github + 0.015, y = y_social, just = "left",
+                     gp = grid::gpar(col = social_color, fontsize = 32, fontfamily = "montserrat"))
+    )
+    footer <- grid::addGrob(footer, github_grob)
+  }
+  
+  # Bluesky
+  if (!is.null(bluesky_user)) {
+    bluesky_grob <- grid::grobTree(
+      grid::rasterGrob(bluesky_icon, x = pos_bluesky, y = y_social, width = 0.025, just = "right"),
+      grid::textGrob(bluesky_user,
+                     x = pos_bluesky + 0.015, y = y_social, just = "left",
+                     gp = grid::gpar(col = social_color, fontsize = 32, fontfamily = "montserrat"))
+    )
+    footer <- grid::addGrob(footer, bluesky_grob)
+  }
+  
+  return(footer)
+}
+
+# Create the footer grob
+social_footer <- create_social_footer(
+  github_user   = "clintonsears", 
+  mastodon_user = "clintonsears",
+  bluesky_user  = "@clintonsears.bsky.social",
+  mastodon_path = "C:/Users/clint/OneDrive/Data/social media icons/mastodon.png",
+  github_path   = "C:/Users/clint/OneDrive/Data/social media icons/github.png",
+  bluesky_path  = "C:/Users/clint/OneDrive/Data/social media icons/bluesky.png"
+)
+
+# Save to file
+png("social_footer.png", width = 10, height = .5, units = "in", res = 300)
+grid::grid.newpage()
+grid::grid.draw(social_footer)
+dev.off()
+```
+
+## Assemble Final Graphic
+
+```{r}
+library(magick)
+
+# Canvas width at 300 dpi
+canvas_w <- 3300  # 11in wide
+margin   <- 75    # 0.25in at 300dpi (reduced from 0.5in)
+
+# Load the map image
+img_map <- image_read("2026-05-12_final_map2.png")
+map_info <- image_info(img_map)
+
+# Load the footer
+img_footer <- image_read("social_footer.png")
+footer_info <- image_info(img_footer)
+
+# Calculate canvas height based on content
+# Top margin + map + gap + footer + bottom margin
+gap <- 50  # space between map and footer
+canvas_h <- margin + map_info$height + gap + footer_info$height + margin
+
+# Create blank white canvas
+canvas <- image_blank(canvas_w, canvas_h, color = "white")
+
+# Calculate vertical positions
+map_y <- margin
+footer_y <- margin + map_info$height + gap
+
+# Composite images onto canvas
+# Shift map left: 25% of remaining space on left, 75% on right
+remaining_space_map <- canvas_w - map_info$width
+map_x <- remaining_space_map * 0.25
+
+canvas <- image_composite(canvas, img_map, offset = paste0("+", map_x, "+", map_y))
+
+# Shift footer left similarly
+remaining_space_footer <- canvas_w - footer_info$width
+footer_x <- remaining_space_footer * 0.25
+
+canvas <- image_composite(canvas, img_footer, offset = paste0("+", footer_x, "+", footer_y))
+
+# Save as PNG
+image_write(canvas, "2026-05-12_SEARS_final_composite.png", format = "png")
+
+# Convert to PDF
+image_write(canvas, "2026-05-12_SEARS_final_composite.pdf", format = "pdf", density = 300)
+```
